@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -28,6 +27,7 @@ class _PantallaRegistrarMantenimientoState
   final _formulario = GlobalKey<FormState>();
 
   final _kilometrajeControlador = TextEditingController();
+  final _intervaloControlador = TextEditingController();
   final _costoControlador = TextEditingController();
   final _observacionesControlador = TextEditingController();
 
@@ -39,6 +39,15 @@ class _PantallaRegistrarMantenimientoState
   bool _guardando = false;
 
   bool get _estaEditando => widget.mantenimiento != null;
+
+  int? get _proximoKmCalculado {
+    final kmActual = int.tryParse(_kilometrajeControlador.text.trim());
+    final intervalo = int.tryParse(_intervaloControlador.text.trim());
+    if (kmActual != null && intervalo != null && intervalo > 0) {
+      return kmActual + intervalo;
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -56,6 +65,11 @@ class _PantallaRegistrarMantenimientoState
       _kilometrajeControlador.text =
           mantenimiento.kilometraje.toString();
 
+      if (mantenimiento.intervaloKm != null) {
+        _intervaloControlador.text =
+            mantenimiento.intervaloKm.toString();
+      }
+
       _costoControlador.text =
           mantenimiento.costo.toStringAsFixed(2);
 
@@ -72,6 +86,7 @@ class _PantallaRegistrarMantenimientoState
   @override
   void dispose() {
     _kilometrajeControlador.dispose();
+    _intervaloControlador.dispose();
     _costoControlador.dispose();
     _observacionesControlador.dispose();
     super.dispose();
@@ -113,6 +128,13 @@ class _PantallaRegistrarMantenimientoState
     });
 
     final mantenimientoOriginal = widget.mantenimiento;
+    final kmIngresado = int.parse(_kilometrajeControlador.text.trim());
+    final intervaloTexto = _intervaloControlador.text.trim();
+    final intervalo =
+        intervaloTexto.isEmpty ? null : int.tryParse(intervaloTexto);
+    final proximoKm = (intervalo != null && intervalo > 0)
+        ? kmIngresado + intervalo
+        : null;
 
     final mantenimiento = Mantenimiento(
       id: mantenimientoOriginal?.id ?? '',
@@ -120,27 +142,51 @@ class _PantallaRegistrarMantenimientoState
       tipoMantenimientoId: _tipoSeleccionado!,
       usuarioId: mantenimientoOriginal?.usuarioId ?? '',
       fechaMantenimiento: _fechaMantenimiento,
-      kilometraje: int.parse(
-        _kilometrajeControlador.text.trim(),
-      ),
+      kilometraje: kmIngresado,
       costo: double.parse(
         _costoControlador.text.trim(),
       ),
       observaciones:
-      _observacionesControlador.text.trim().isEmpty
-          ? null
-          : _observacionesControlador.text.trim(),
+          _observacionesControlador.text.trim().isEmpty
+              ? null
+              : _observacionesControlador.text.trim(),
       fechaCreacion:
-      mantenimientoOriginal?.fechaCreacion ?? DateTime.now(),
+          mantenimientoOriginal?.fechaCreacion ?? DateTime.now(),
+      intervaloKm: (intervalo != null && intervalo > 0) ? intervalo : null,
+      proximoKilometraje: proximoKm,
+      recordatorioActivo: proximoKm != null,
     );
 
     try {
       final proveedor = context.read<MantenimientoProvider>();
+      final vehiculoProvider = context.read<VehiculoProvider>();
 
       if (_estaEditando) {
         await proveedor.actualizarMantenimiento(mantenimiento);
       } else {
         await proveedor.registrarMantenimiento(mantenimiento);
+      }
+
+      // Si el kilometraje del mantenimiento supera el registrado en el vehículo,
+      // actualizamos el odómetro del vehículo para mantener coherencia.
+      final idxVehiculo = vehiculoProvider.vehiculos
+          .indexWhere((v) => v.id == _vehiculoSeleccionado);
+      if (idxVehiculo != -1) {
+        final vehiculo = vehiculoProvider.vehiculos[idxVehiculo];
+        final kmVehiculoActual = vehiculo.kilometraje ?? 0;
+        if (kmIngresado > kmVehiculoActual) {
+          await vehiculoProvider.actualizarVehiculo(
+            Vehiculo(
+              id: vehiculo.id,
+              usuarioId: vehiculo.usuarioId,
+              marca: vehiculo.marca,
+              modelo: vehiculo.modelo,
+              anio: vehiculo.anio,
+              placa: vehiculo.placa,
+              kilometraje: kmIngresado,
+            ),
+          );
+        }
       }
 
       if (!mounted) return;
@@ -193,66 +239,68 @@ class _PantallaRegistrarMantenimientoState
       ),
       body: (vehiculoProvider.cargando || tipoProvider.cargando)
           ? const Center(
-        child: CircularProgressIndicator(),
-      )
+              child: CircularProgressIndicator(),
+            )
           : (vehiculoProvider.error != null ||
-          tipoProvider.error != null)
-          ? Center(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.error_outline,
-                size: 48,
-                color: Colors.red,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                vehiculoProvider.error ??
-                    tipoProvider.error!,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              ElevatedButton(
-                onPressed: () {
-                  vehiculoProvider.cargarVehiculos();
-                  tipoProvider.cargarTiposMantenimiento();
-                },
-                child: const Text('Reintentar'),
-              ),
-            ],
-          ),
-        ),
-      )
-          : vehiculoProvider.vehiculos.isEmpty
-          ? const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'Primero debes registrar un vehículo.',
-            textAlign: TextAlign.center,
-          ),
-        ),
-      )
-          : tipoProvider.tiposMantenimiento.isEmpty
-          ? const Center(
-        child: Text(
-          'No hay tipos de mantenimiento disponibles.',
-        ),
-      )
-          : _construirFormulario(
-        vehiculoProvider.vehiculos,
-        tipoProvider.tiposMantenimiento,
-      ),
+                  tipoProvider.error != null)
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          size: 48,
+                          color: Colors.red,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          vehiculoProvider.error ??
+                              tipoProvider.error!,
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 12),
+                        ElevatedButton(
+                          onPressed: () {
+                            vehiculoProvider.cargarVehiculos();
+                            tipoProvider.cargarTiposMantenimiento();
+                          },
+                          child: const Text('Reintentar'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : vehiculoProvider.vehiculos.isEmpty
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          'Primero debes registrar un vehículo.',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    )
+                  : tipoProvider.tiposMantenimiento.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No hay tipos de mantenimiento disponibles.',
+                          ),
+                        )
+                      : _construirFormulario(
+                          vehiculoProvider.vehiculos,
+                          tipoProvider.tiposMantenimiento,
+                        ),
     );
   }
 
   Widget _construirFormulario(
-      List<Vehiculo> vehiculos,
-      List<TipoMantenimiento> tipos,
-      ) {
+    List<Vehiculo> vehiculos,
+    List<TipoMantenimiento> tipos,
+  ) {
+    final proximoKm = _proximoKmCalculado;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Form(
@@ -289,17 +337,26 @@ class _PantallaRegistrarMantenimientoState
                 return DropdownMenuItem(
                   value: vehiculo.id,
                   child: Text(
-                    '${vehiculo.marca} ${vehiculo.modelo}',
+                    '${vehiculo.marca} ${vehiculo.modelo} (${vehiculo.kilometraje ?? 0} km)',
                   ),
                 );
               }).toList(),
               onChanged: (valor) {
                 setState(() {
                   _vehiculoSeleccionado = valor;
+                  // Sugiere automáticamente el kilometraje actual del vehículo si está vacío
+                  if (!_estaEditando &&
+                      _kilometrajeControlador.text.isEmpty &&
+                      valor != null) {
+                    final v = vehiculos.firstWhere((e) => e.id == valor);
+                    if (v.kilometraje != null) {
+                      _kilometrajeControlador.text = v.kilometraje.toString();
+                    }
+                  }
                 });
               },
               validator: (valor) =>
-              valor == null ? 'Selecciona un vehículo' : null,
+                  valor == null ? 'Selecciona un vehículo' : null,
             ),
             const SizedBox(height: 16),
 
@@ -332,9 +389,9 @@ class _PantallaRegistrarMantenimientoState
               icon: const Icon(Icons.calendar_today),
               label: Text(
                 'Fecha: '
-                    '${_fechaMantenimiento.day.toString().padLeft(2, '0')}/'
-                    '${_fechaMantenimiento.month.toString().padLeft(2, '0')}/'
-                    '${_fechaMantenimiento.year}',
+                '${_fechaMantenimiento.day.toString().padLeft(2, '0')}/'
+                '${_fechaMantenimiento.month.toString().padLeft(2, '0')}/'
+                '${_fechaMantenimiento.year}',
               ),
               style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 16),
@@ -345,8 +402,9 @@ class _PantallaRegistrarMantenimientoState
             TextFormField(
               controller: _kilometrajeControlador,
               keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
-                labelText: 'Kilometraje',
+                labelText: 'Kilometraje en el que se realizó',
                 hintText: 'Ejemplo: 113000',
                 prefixIcon: Icon(Icons.speed),
                 border: OutlineInputBorder(),
@@ -363,10 +421,60 @@ class _PantallaRegistrarMantenimientoState
             ),
             const SizedBox(height: 16),
 
+            // NUEVO CAMPO: Frecuencia / Intervalo en kilómetros
+            TextFormField(
+              controller: _intervaloControlador,
+              keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Repetir cada (km) - Recordatorio',
+                hintText: 'Ejemplo: 5000 (dejar vacío si no requiere aviso)',
+                prefixIcon: Icon(Icons.notifications_active_outlined),
+                border: OutlineInputBorder(),
+              ),
+              validator: (valor) {
+                if (valor == null || valor.trim().isEmpty) return null;
+                final intervalo = int.tryParse(valor.trim());
+                if (intervalo == null || intervalo <= 0) {
+                  return 'Ingresa una cantidad de kilómetros mayor a 0';
+                }
+                return null;
+              },
+            ),
+
+            if (proximoKm != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.blue.shade200),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.event_repeat, color: Colors.blue),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Próximo mantenimiento programado a los $proximoKm km '
+                        '(aviso cuando falten 100 km).',
+                        style: TextStyle(
+                          color: Colors.blue.shade900,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+
             TextFormField(
               controller: _costoControlador,
               keyboardType:
-              const TextInputType.numberWithOptions(decimal: true),
+                  const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(
                 labelText: 'Costo',
                 hintText: 'Ejemplo: 35.50',
@@ -406,21 +514,21 @@ class _PantallaRegistrarMantenimientoState
                   : _guardarMantenimiento,
               icon: _guardando
                   ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                ),
-              )
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                      ),
+                    )
                   : Icon(
-                _estaEditando ? Icons.edit : Icons.save,
-              ),
+                      _estaEditando ? Icons.edit : Icons.save,
+                    ),
               label: Text(
                 _guardando
                     ? 'Guardando...'
                     : _estaEditando
-                    ? 'Actualizar mantenimiento'
-                    : 'Guardar mantenimiento',
+                        ? 'Actualizar mantenimiento'
+                        : 'Guardar mantenimiento',
               ),
               style: ElevatedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 16),

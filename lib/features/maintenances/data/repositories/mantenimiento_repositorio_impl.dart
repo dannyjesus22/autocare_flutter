@@ -1,12 +1,10 @@
-
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../domain/entities/mantenimiento.dart';
 import '../../domain/repositories/mantenimiento_repositorio.dart';
 import '../models/mantenimiento_modelo.dart';
 
-class MantenimientoRepositorioImpl
-    implements MantenimientoRepositorio {
+class MantenimientoRepositorioImpl implements MantenimientoRepositorio {
   final SupabaseClient supabase;
 
   MantenimientoRepositorioImpl(this.supabase);
@@ -28,20 +26,33 @@ class MantenimientoRepositorioImpl
     return (respuesta as List)
         .map(
           (item) => MantenimientoModelo.fromMap(
-        item as Map<String, dynamic>,
-      ),
-    )
+            item as Map<String, dynamic>,
+          ),
+        )
         .toList();
   }
 
   @override
   Future<void> registrarMantenimiento(
-      Mantenimiento mantenimiento,
-      ) async {
+    Mantenimiento mantenimiento,
+  ) async {
     final usuario = supabase.auth.currentUser;
 
     if (usuario == null) {
       throw Exception('No hay un usuario autenticado.');
+    }
+
+    // 1. Si tiene intervalo configurado, cerramos ciclos anteriores de ese mismo
+    // vehículo y tipo de mantenimiento para que no queden duplicados como vencidos.
+    if (mantenimiento.intervaloKm != null &&
+        mantenimiento.intervaloKm! > 0) {
+      await supabase
+          .from('maintenances')
+          .update({'reminder_active': false})
+          .eq('user_id', usuario.id)
+          .eq('vehicle_id', mantenimiento.vehiculoId)
+          .eq('maintenance_type_id', mantenimiento.tipoMantenimientoId)
+          .eq('reminder_active', true);
     }
 
     final modelo = MantenimientoModelo(
@@ -54,17 +65,18 @@ class MantenimientoRepositorioImpl
       costo: mantenimiento.costo,
       observaciones: mantenimiento.observaciones,
       fechaCreacion: mantenimiento.fechaCreacion,
+      intervaloKm: mantenimiento.intervaloKm,
+      proximoKilometraje: mantenimiento.proximoKilometraje,
+      recordatorioActivo: mantenimiento.proximoKilometraje != null,
     );
 
-    await supabase
-        .from('maintenances')
-        .insert(modelo.toMap());
+    await supabase.from('maintenances').insert(modelo.toMap());
   }
 
   @override
   Future<void> actualizarMantenimiento(
-      Mantenimiento mantenimiento,
-      ) async {
+    Mantenimiento mantenimiento,
+  ) async {
     final usuario = supabase.auth.currentUser;
 
     if (usuario == null) {
@@ -81,6 +93,9 @@ class MantenimientoRepositorioImpl
       costo: mantenimiento.costo,
       observaciones: mantenimiento.observaciones,
       fechaCreacion: mantenimiento.fechaCreacion,
+      intervaloKm: mantenimiento.intervaloKm,
+      proximoKilometraje: mantenimiento.proximoKilometraje,
+      recordatorioActivo: mantenimiento.recordatorioActivo,
     );
 
     await supabase
