@@ -1,9 +1,9 @@
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/services/supabase_service.dart';
+import 'core/services/notification_service.dart';
 import 'core/router/app_router.dart';
 
 // AUTENTICACIÓN
@@ -26,6 +26,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await SupabaseService.initialize();
+  await NotificationService.instance.initialize();
 
   runApp(const MyApp());
 }

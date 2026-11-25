@@ -1,4 +1,3 @@
-
 class Mantenimiento {
   final String id;
   final String vehiculoId;
@@ -10,6 +9,11 @@ class Mantenimiento {
   final String? observaciones;
   final DateTime fechaCreacion;
 
+  // Campos para recordatorios preventivos
+  final int? intervaloKm;
+  final int? proximoKilometraje;
+  final bool recordatorioActivo;
+
   const Mantenimiento({
     required this.id,
     required this.vehiculoId,
@@ -20,5 +24,8 @@ class Mantenimiento {
     required this.costo,
     this.observaciones,
     required this.fechaCreacion,
+    this.intervaloKm,
+    this.proximoKilometraje,
+    this.recordatorioActivo = true,
   });
 }
