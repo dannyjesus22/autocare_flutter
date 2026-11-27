@@ -38,6 +38,10 @@ class _PantallaRegistrarMantenimientoState
 
   bool _guardando = false;
 
+  static const Color _colorAzulHeader = Color(0xFF083B7A);
+  static const Color _colorTarjetaVehiculo = Color(0xFFEEF4FB);
+  static const Color _colorIconoFondo = Color(0xFFF1F4F9);
+
   bool get _estaEditando => widget.mantenimiento != null;
 
   int? get _proximoKmCalculado {
@@ -70,16 +74,37 @@ class _PantallaRegistrarMantenimientoState
             mantenimiento.intervaloKm.toString();
       }
 
-      _costoControlador.text =
-          mantenimiento.costo.toStringAsFixed(2);
+      if (mantenimiento.costo > 0) {
+        _costoControlador.text =
+            mantenimiento.costo.toStringAsFixed(2);
+      }
 
       _observacionesControlador.text =
           mantenimiento.observaciones ?? '';
     }
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<VehiculoProvider>().cargarVehiculos();
-      context.read<TipoMantenimientoProvider>().cargarTiposMantenimiento();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final vehiculoProv = context.read<VehiculoProvider>();
+      final tipoProv = context.read<TipoMantenimientoProvider>();
+
+      await Future.wait([
+        vehiculoProv.cargarVehiculos(),
+        tipoProv.cargarTiposMantenimiento(),
+      ]);
+
+      if (!mounted) return;
+      // Si es nuevo registro y hay vehículos, preselecciona el primero y carga su km
+      if (!_estaEditando &&
+          _vehiculoSeleccionado == null &&
+          vehiculoProv.vehiculos.isNotEmpty) {
+        final primero = vehiculoProv.vehiculos.first;
+        setState(() {
+          _vehiculoSeleccionado = primero.id;
+          if (primero.kilometraje != null) {
+            _kilometrajeControlador.text = primero.kilometraje.toString();
+          }
+        });
+      }
     });
   }
 
@@ -136,6 +161,10 @@ class _PantallaRegistrarMantenimientoState
         ? kmIngresado + intervalo
         : null;
 
+    final costoTexto = _costoControlador.text.trim();
+    final costoValor =
+        costoTexto.isEmpty ? 0.0 : double.parse(costoTexto);
+
     final mantenimiento = Mantenimiento(
       id: mantenimientoOriginal?.id ?? '',
       vehiculoId: _vehiculoSeleccionado!,
@@ -143,9 +172,7 @@ class _PantallaRegistrarMantenimientoState
       usuarioId: mantenimientoOriginal?.usuarioId ?? '',
       fechaMantenimiento: _fechaMantenimiento,
       kilometraje: kmIngresado,
-      costo: double.parse(
-        _costoControlador.text.trim(),
-      ),
+      costo: costoValor,
       observaciones:
           _observacionesControlador.text.trim().isEmpty
               ? null
@@ -223,75 +250,200 @@ class _PantallaRegistrarMantenimientoState
     }
   }
 
+  InputDecoration _decoracionCampo({
+    required String label,
+    String? hint,
+    String? suffixText,
+    Widget? suffixIcon,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      suffixText: suffixText,
+      suffixStyle: const TextStyle(
+        fontWeight: FontWeight.w600,
+        color: Color(0xFF4B5563),
+      ),
+      suffixIcon: suffixIcon,
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding:
+          const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.grey.shade300),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: _colorAzulHeader, width: 1.8),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Colors.red),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: Colors.red, width: 1.8),
+      ),
+    );
+  }
+
+  Widget _filaConIcono({
+    required IconData icono,
+    required Color colorIcono,
+    required Widget campo,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            margin: const EdgeInsets.only(top: 4),
+            decoration: BoxDecoration(
+              color: _colorIconoFondo,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(
+              icono,
+              color: colorIcono,
+              size: 24,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(child: campo),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final vehiculoProvider = context.watch<VehiculoProvider>();
     final tipoProvider = context.watch<TipoMantenimientoProvider>();
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _estaEditando
-              ? 'Editar mantenimiento'
-              : 'Registrar mantenimiento',
-        ),
-        centerTitle: true,
-      ),
-      body: (vehiculoProvider.cargando || tipoProvider.cargando)
-          ? const Center(
-              child: CircularProgressIndicator(),
-            )
-          : (vehiculoProvider.error != null ||
-                  tipoProvider.error != null)
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
+      backgroundColor: _colorAzulHeader,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            // ENCABEZADO AZUL SUPERIOR
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 12, 20, 22),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(
+                      Icons.arrow_back,
+                      color: Colors.white,
+                      size: 26,
+                    ),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
                     child: Column(
-                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
-                          Icons.error_outline,
-                          size: 48,
-                          color: Colors.red,
-                        ),
-                        const SizedBox(height: 12),
                         Text(
-                          vehiculoProvider.error ??
-                              tipoProvider.error!,
-                          textAlign: TextAlign.center,
+                          _estaEditando
+                              ? 'Editar mantenimiento'
+                              : 'Registrar mantenimiento',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                        const SizedBox(height: 12),
-                        ElevatedButton(
-                          onPressed: () {
-                            vehiculoProvider.cargarVehiculos();
-                            tipoProvider.cargarTiposMantenimiento();
-                          },
-                          child: const Text('Reintentar'),
+                        const SizedBox(height: 2),
+                        const Text(
+                          'Agrega la información del mantenimiento',
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 14,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                )
-              : vehiculoProvider.vehiculos.isEmpty
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Text(
-                          'Primero debes registrar un vehículo.',
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    )
-                  : tipoProvider.tiposMantenimiento.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'No hay tipos de mantenimiento disponibles.',
-                          ),
-                        )
-                      : _construirFormulario(
-                          vehiculoProvider.vehiculos,
-                          tipoProvider.tiposMantenimiento,
-                        ),
+                ],
+              ),
+            ),
+
+            // CUERPO BLANCO CON BORDES REDONDEADOS ARRIBA
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(28),
+                  ),
+                ),
+                child: (vehiculoProvider.cargando || tipoProvider.cargando)
+                    ? const Center(
+                        child: CircularProgressIndicator(),
+                      )
+                    : (vehiculoProvider.error != null ||
+                            tipoProvider.error != null)
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.error_outline,
+                                    size: 48,
+                                    color: Colors.red,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    vehiculoProvider.error ??
+                                        tipoProvider.error!,
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  ElevatedButton(
+                                    onPressed: () {
+                                      vehiculoProvider.cargarVehiculos();
+                                      tipoProvider
+                                          .cargarTiposMantenimiento();
+                                    },
+                                    child: const Text('Reintentar'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : vehiculoProvider.vehiculos.isEmpty
+                            ? const Center(
+                                child: Padding(
+                                  padding: EdgeInsets.all(24),
+                                  child: Text(
+                                    'Primero debes registrar un vehículo.',
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                              )
+                            : tipoProvider.tiposMantenimiento.isEmpty
+                                ? const Center(
+                                    child: Text(
+                                      'No hay tipos de mantenimiento disponibles.',
+                                    ),
+                                  )
+                                : _construirFormulario(
+                                    vehiculoProvider.vehiculos,
+                                    tipoProvider.tiposMantenimiento,
+                                  ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -301,56 +453,58 @@ class _PantallaRegistrarMantenimientoState
   ) {
     final proximoKm = _proximoKmCalculado;
 
+    Vehiculo? vehiculoActivo;
+    if (_vehiculoSeleccionado != null) {
+      final idx =
+          vehiculos.indexWhere((v) => v.id == _vehiculoSeleccionado);
+      if (idx != -1) {
+        vehiculoActivo = vehiculos[idx];
+      }
+    }
+
+    final fechaFormateada =
+        '${_fechaMantenimiento.day.toString().padLeft(2, '0')}/'
+        '${_fechaMantenimiento.month.toString().padLeft(2, '0')}/'
+        '${_fechaMantenimiento.year}';
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
       child: Form(
         key: _formulario,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(
-              _estaEditando ? Icons.edit : Icons.car_repair,
-              size: 70,
-              color: Colors.blue,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              _estaEditando
-                  ? 'Actualizar mantenimiento'
-                  : 'Información del mantenimiento',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 21,
+            const Text(
+              'Selecciona el vehículo',
+              style: TextStyle(
+                fontSize: 18,
                 fontWeight: FontWeight.bold,
+                color: Color(0xFF111827),
               ),
             ),
-            const SizedBox(height: 25),
+            const SizedBox(height: 14),
 
+            // DROPDOWN DE VEHÍCULO
             DropdownButtonFormField<String>(
+              key: ValueKey(_vehiculoSeleccionado),
               initialValue: _vehiculoSeleccionado,
-              decoration: const InputDecoration(
-                labelText: 'Vehículo',
-                prefixIcon: Icon(Icons.directions_car),
-                border: OutlineInputBorder(),
-              ),
+              decoration: _decoracionCampo(label: 'Vehículo'),
               items: vehiculos.map((vehiculo) {
                 return DropdownMenuItem(
                   value: vehiculo.id,
                   child: Text(
-                    '${vehiculo.marca} ${vehiculo.modelo} (${vehiculo.kilometraje ?? 0} km)',
+                    '${vehiculo.marca} ${vehiculo.modelo} ${vehiculo.anio}',
                   ),
                 );
               }).toList(),
               onChanged: (valor) {
                 setState(() {
                   _vehiculoSeleccionado = valor;
-                  // Sugiere automáticamente el kilometraje actual del vehículo si está vacío
-                  if (!_estaEditando &&
-                      _kilometrajeControlador.text.isEmpty &&
-                      valor != null) {
+                  if (valor != null) {
                     final v = vehiculos.firstWhere((e) => e.id == valor);
-                    if (v.kilometraje != null) {
-                      _kilometrajeControlador.text = v.kilometraje.toString();
+                    if (!_estaEditando && v.kilometraje != null) {
+                      _kilometrajeControlador.text =
+                          v.kilometraje.toString();
                     }
                   }
                 });
@@ -358,97 +512,165 @@ class _PantallaRegistrarMantenimientoState
               validator: (valor) =>
                   valor == null ? 'Selecciona un vehículo' : null,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
-            DropdownButtonFormField<String>(
-              initialValue: _tipoSeleccionado,
-              decoration: const InputDecoration(
-                labelText: 'Tipo de mantenimiento',
-                prefixIcon: Icon(Icons.build),
-                border: OutlineInputBorder(),
+            // TARJETA INFORMATIVA DEL VEHÍCULO SELECCIONADO
+            if (vehiculoActivo != null) ...[
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: _colorTarjetaVehiculo,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${vehiculoActivo.marca} ${vehiculoActivo.modelo}',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF111827),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Año: ${vehiculoActivo.anio}',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Placa: ${vehiculoActivo.placa}',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.blue.shade700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Kilometraje actual: ${vehiculoActivo.kilometraje ?? 0} km',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF111827),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              items: tipos.map((tipo) {
-                return DropdownMenuItem(
-                  value: tipo.id,
-                  child: Text(tipo.nombre),
-                );
-              }).toList(),
-              onChanged: (valor) {
-                setState(() {
-                  _tipoSeleccionado = valor;
-                });
-              },
-              validator: (valor) => valor == null
-                  ? 'Selecciona un tipo de mantenimiento'
-                  : null,
+              const SizedBox(height: 22),
+            ],
+
+            // TIPO DE MANTENIMIENTO
+            _filaConIcono(
+              icono: Icons.build_rounded,
+              colorIcono: Colors.blueGrey.shade700,
+              campo: DropdownButtonFormField<String>(
+                key: ValueKey(_tipoSeleccionado),
+                initialValue: _tipoSeleccionado,
+                decoration:
+                    _decoracionCampo(label: 'Tipo de mantenimiento'),
+                items: tipos.map((tipo) {
+                  return DropdownMenuItem(
+                    value: tipo.id,
+                    child: Text(tipo.nombre),
+                  );
+                }).toList(),
+                onChanged: (valor) {
+                  setState(() {
+                    _tipoSeleccionado = valor;
+                  });
+                },
+                validator: (valor) => valor == null
+                    ? 'Selecciona un tipo de mantenimiento'
+                    : null,
+              ),
             ),
-            const SizedBox(height: 16),
 
-            OutlinedButton.icon(
-              onPressed: _seleccionarFecha,
-              icon: const Icon(Icons.calendar_today),
-              label: Text(
-                'Fecha: '
-                '${_fechaMantenimiento.day.toString().padLeft(2, '0')}/'
-                '${_fechaMantenimiento.month.toString().padLeft(2, '0')}/'
-                '${_fechaMantenimiento.year}',
-              ),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 16),
+            // FECHA DEL MANTENIMIENTO
+            _filaConIcono(
+              icono: Icons.calendar_month_rounded,
+              colorIcono: Colors.red.shade600,
+              campo: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: _seleccionarFecha,
+                child: InputDecorator(
+                  decoration: _decoracionCampo(
+                    label: 'Fecha del mantenimiento',
+                    suffixIcon: Icon(
+                      Icons.event,
+                      color: Colors.blue.shade700,
+                    ),
+                  ),
+                  child: Text(
+                    fechaFormateada,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      color: Color(0xFF111827),
+                    ),
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 16),
 
-            TextFormField(
-              controller: _kilometrajeControlador,
-              keyboardType: TextInputType.number,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Kilometraje en el que se realizó',
-                hintText: 'Ejemplo: 113000',
-                prefixIcon: Icon(Icons.speed),
-                border: OutlineInputBorder(),
+            // KILOMETRAJE EN EL QUE SE REALIZÓ
+            _filaConIcono(
+              icono: Icons.speed_rounded,
+              colorIcono: Colors.blue.shade700,
+              campo: TextFormField(
+                controller: _kilometrajeControlador,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() {}),
+                decoration: _decoracionCampo(
+                  label: 'Kilometraje del servicio',
+                  hint: 'Ej: 113000',
+                  suffixText: 'km',
+                ),
+                validator: (valor) {
+                  final kilometraje = int.tryParse(valor ?? '');
+                  if (kilometraje == null || kilometraje < 0) {
+                    return 'Ingresa un kilometraje válido';
+                  }
+                  return null;
+                },
               ),
-              validator: (valor) {
-                final kilometraje = int.tryParse(valor ?? '');
-
-                if (kilometraje == null || kilometraje < 0) {
-                  return 'Ingresa un kilometraje válido';
-                }
-
-                return null;
-              },
             ),
-            const SizedBox(height: 16),
 
-            // NUEVO CAMPO: Frecuencia / Intervalo en kilómetros
-            TextFormField(
-              controller: _intervaloControlador,
-              keyboardType: TextInputType.number,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Repetir cada (km) - Recordatorio',
-                hintText: 'Ejemplo: 5000 (dejar vacío si no requiere aviso)',
-                prefixIcon: Icon(Icons.notifications_active_outlined),
-                border: OutlineInputBorder(),
+            // REPETIR CADA (KM) - RECORDATORIO PREVENTIVO
+            _filaConIcono(
+              icono: Icons.notifications_active_rounded,
+              colorIcono: Colors.orange.shade700,
+              campo: TextFormField(
+                controller: _intervaloControlador,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() {}),
+                decoration: _decoracionCampo(
+                  label: 'Repetir cada (opcional)',
+                  hint: 'Ej: 5000',
+                  suffixText: 'km',
+                ),
+                validator: (valor) {
+                  if (valor == null || valor.trim().isEmpty) return null;
+                  final intervalo = int.tryParse(valor.trim());
+                  if (intervalo == null || intervalo <= 0) {
+                    return 'Ingresa un valor mayor a 0';
+                  }
+                  return null;
+                },
               ),
-              validator: (valor) {
-                if (valor == null || valor.trim().isEmpty) return null;
-                final intervalo = int.tryParse(valor.trim());
-                if (intervalo == null || intervalo <= 0) {
-                  return 'Ingresa una cantidad de kilómetros mayor a 0';
-                }
-                return null;
-              },
             ),
 
             if (proximoKm != null) ...[
-              const SizedBox(height: 10),
               Container(
+                margin: const EdgeInsets.only(bottom: 16),
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: Colors.blue.shade50,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colors.blue.shade200),
                 ),
                 child: Row(
@@ -462,6 +684,7 @@ class _PantallaRegistrarMantenimientoState
                         style: TextStyle(
                           color: Colors.blue.shade900,
                           fontWeight: FontWeight.w500,
+                          fontSize: 13,
                         ),
                       ),
                     ),
@@ -469,59 +692,61 @@ class _PantallaRegistrarMantenimientoState
                 ),
               ),
             ],
-            const SizedBox(height: 16),
 
-            TextFormField(
-              controller: _costoControlador,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Costo',
-                hintText: 'Ejemplo: 35.50',
-                prefixIcon: Icon(Icons.attach_money),
-                border: OutlineInputBorder(),
-              ),
-              validator: (valor) {
-                final costo = double.tryParse(valor ?? '');
-
-                if (costo == null ||
-                    !costo.isFinite ||
-                    costo < 0) {
-                  return 'Ingresa un costo válido';
-                }
-
-                return null;
-              },
-            ),
-            const SizedBox(height: 16),
-
-            TextFormField(
-              controller: _observacionesControlador,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Observaciones (opcional)',
-                hintText: 'Detalles del mantenimiento realizado',
-                prefixIcon: Icon(Icons.notes),
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
+            // COSTO (OPCIONAL)
+            _filaConIcono(
+              icono: Icons.monetization_on_rounded,
+              colorIcono: Colors.amber.shade700,
+              campo: TextFormField(
+                controller: _costoControlador,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: _decoracionCampo(
+                  label: 'Costo (opcional)',
+                  hint: '0.00',
+                  suffixText: 'USD',
+                ),
+                validator: (valor) {
+                  if (valor == null || valor.trim().isEmpty) return null;
+                  final costo = double.tryParse(valor.trim());
+                  if (costo == null || !costo.isFinite || costo < 0) {
+                    return 'Ingresa un costo válido';
+                  }
+                  return null;
+                },
               ),
             ),
-            const SizedBox(height: 28),
 
+            // TALLER / OBSERVACIONES (OPCIONAL)
+            _filaConIcono(
+              icono: Icons.store_mall_directory_rounded,
+              colorIcono: Colors.redAccent.shade200,
+              campo: TextFormField(
+                controller: _observacionesControlador,
+                maxLines: 2,
+                decoration: _decoracionCampo(
+                  label: 'Taller / Observaciones (opcional)',
+                  hint: 'Nombre del taller o detalles del servicio',
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            // BOTÓN PRINCIPAL GUARDAR
             ElevatedButton.icon(
-              onPressed: _guardando
-                  ? null
-                  : _guardarMantenimiento,
+              onPressed: _guardando ? null : _guardarMantenimiento,
               icon: _guardando
                   ? const SizedBox(
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
+                        color: Colors.white,
                       ),
                     )
                   : Icon(
-                      _estaEditando ? Icons.edit : Icons.save,
+                      _estaEditando ? Icons.edit : Icons.save_rounded,
                     ),
               label: Text(
                 _guardando
@@ -529,9 +754,18 @@ class _PantallaRegistrarMantenimientoState
                     : _estaEditando
                         ? 'Actualizar mantenimiento'
                         : 'Guardar mantenimiento',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               style: ElevatedButton.styleFrom(
+                backgroundColor: _colorAzulHeader,
+                foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
               ),
             ),
           ],
