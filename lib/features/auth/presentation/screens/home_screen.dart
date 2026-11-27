@@ -18,8 +18,10 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  // Evita enviar exactamente la misma alerta repetida en la misma sesión
   final Set<String> _notificacionesEnviadas = {};
+  String? _vehiculoSeleccionadoId;
+
+  static const Color _colorTarjetaOscura = Color(0xFF0F1B2D);
 
   @override
   void initState() {
@@ -42,6 +44,21 @@ class _HomeScreenState extends State<HomeScreen> {
     ]);
 
     if (!mounted) return;
+
+    if (vehiculoProv.vehiculos.isNotEmpty) {
+      final existe = vehiculoProv.vehiculos
+          .any((v) => v.id == _vehiculoSeleccionadoId);
+      if (!existe) {
+        setState(() {
+          _vehiculoSeleccionadoId = vehiculoProv.vehiculos.first.id;
+        });
+      }
+    } else {
+      setState(() {
+        _vehiculoSeleccionadoId = null;
+      });
+    }
+
     await _evaluarAlertasYNotificar();
   }
 
@@ -69,7 +86,6 @@ class _HomeScreenState extends State<HomeScreen> {
       final nombreTipo =
           idxT != -1 ? tipos[idxT].nombre : 'Mantenimiento preventivo';
 
-      // Clave única según el estado para notificar si entra en <= 100 km o si se vence
       if (kmRestantes <= 0) {
         final clave = '${m.id}_vencido';
         if (!_notificacionesEnviadas.contains(clave)) {
@@ -109,7 +125,8 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    String vehiculoIdSeleccionado = vehiculos.first.id;
+    String vehiculoIdDialogo =
+        _vehiculoSeleccionadoId ?? vehiculos.first.id;
     final kmRecorridosCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
     bool guardando = false;
@@ -119,15 +136,15 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (modalContext, setModalState) {
-            final vehiculoActual = vehiculos
-                .firstWhere((v) => v.id == vehiculoIdSeleccionado);
+            final vehiculoActual =
+                vehiculos.firstWhere((v) => v.id == vehiculoIdDialogo);
             final kmBase = vehiculoActual.kilometraje ?? 0;
             final kmSumar = int.tryParse(kmRecorridosCtrl.text.trim()) ?? 0;
 
             return AlertDialog(
               title: const Row(
                 children: [
-                  Icon(Icons.add_road, color: Colors.blue),
+                  Icon(Icons.speed, color: Colors.blue),
                   SizedBox(width: 8),
                   Expanded(child: Text('Kilómetros del día')),
                 ],
@@ -139,7 +156,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     DropdownButtonFormField<String>(
-                      initialValue: vehiculoIdSeleccionado,
+                      initialValue: vehiculoIdDialogo,
                       decoration: const InputDecoration(
                         labelText: 'Vehículo',
                         border: OutlineInputBorder(),
@@ -153,7 +170,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       onChanged: (val) {
                         if (val != null) {
                           setModalState(() {
-                            vehiculoIdSeleccionado = val;
+                            vehiculoIdDialogo = val;
                           });
                         }
                       },
@@ -171,7 +188,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       decoration: const InputDecoration(
                         labelText: 'Km recorridos hoy',
                         hintText: 'Ej: 45',
-                        prefixIcon: Icon(Icons.speed),
+                        prefixIcon: Icon(Icons.add_road),
                         border: OutlineInputBorder(),
                       ),
                       validator: (value) {
@@ -207,7 +224,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       : () async {
                           if (!formKey.currentState!.validate()) return;
 
-                          // Capturamos las referencias antes del await
                           final vehiculoProv =
                               context.read<VehiculoProvider>();
                           final messenger = ScaffoldMessenger.of(context);
@@ -232,6 +248,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             );
 
                             if (!mounted) return;
+                            setState(() {
+                              _vehiculoSeleccionadoId = vehiculoActual.id;
+                            });
                             navigator.pop();
 
                             messenger.showSnackBar(
@@ -243,7 +262,6 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             );
 
-                            // Comprobar si algún mantenimiento entró en <= 100 km o venció
                             await _evaluarAlertasYNotificar();
                           } catch (e) {
                             if (modalContext.mounted) {
@@ -276,143 +294,338 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final usuario = context.watch<AuthProvider>().usuario;
     final vehiculoProvider = context.watch<VehiculoProvider>();
     final mantenimientoProvider = context.watch<MantenimientoProvider>();
     final tipoProvider = context.watch<TipoMantenimientoProvider>();
 
-    final recordatoriosActivos = mantenimientoProvider.mantenimientos
-        .where((m) => m.recordatorioActivo && m.proximoKilometraje != null)
-        .toList();
+    final vehiculos = vehiculoProvider.vehiculos;
+    Vehiculo? vehiculoActivo;
+    if (vehiculos.isNotEmpty) {
+      final idx = vehiculos.indexWhere((v) => v.id == _vehiculoSeleccionadoId);
+      vehiculoActivo = idx != -1 ? vehiculos[idx] : vehiculos.first;
+    }
+
+    // Filtra los recordatorios activos del vehículo seleccionado
+    final recordatoriosActivos = mantenimientoProvider.mantenimientos.where((m) {
+      final cumpleRecordatorio =
+          m.recordatorioActivo && m.proximoKilometraje != null;
+      if (!cumpleRecordatorio) return false;
+      if (vehiculoActivo == null) return true;
+      return m.vehiculoId == vehiculoActivo.id;
+    }).toList();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('AutoCare'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Actualizar datos',
-            onPressed: _cargarYVerificarRecordatorios,
+      backgroundColor: const Color(0xFFF6F8FB),
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: _cargarYVerificarRecordatorios,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 1. ENCABEZADO ESTILO AUTOCARE
+                _construirEncabezado(context),
+                const SizedBox(height: 24),
+
+                // 2. SECCIÓN "MI VEHÍCULO" + TARJETA OSCURA
+                _construirSeccionVehiculo(context, vehiculos, vehiculoActivo),
+                const SizedBox(height: 24),
+
+                // 3. SECCIÓN "PRÓXIMOS MANTENIMIENTOS" (ESTILO ACTUAL CONSERVADO)
+                const Text(
+                  'Próximos mantenimientos',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF111827),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _construirSeccionRecordatorios(
+                  recordatoriosActivos,
+                  vehiculos,
+                  tipoProvider.tiposMantenimiento,
+                ),
+                const SizedBox(height: 24),
+
+                // 4. SECCIÓN "ACCESOS RÁPIDOS" (CUADRÍCULA 2x2)
+                const Text(
+                  'Accesos rápidos',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF111827),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _construirAccesosRapidos(context, vehiculos),
+              ],
+            ),
           ),
-          IconButton(
-            icon: const Icon(Icons.logout),
-            tooltip: 'Cerrar sesión',
-            onPressed: () async {
-              await context.read<AuthProvider>().cerrarSesion();
-            },
-          ),
-        ],
+        ),
       ),
-      body: RefreshIndicator(
-        onRefresh: _cargarYVerificarRecordatorios,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(24),
+    );
+  }
+
+  Widget _construirEncabezado(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                Icons.directions_car,
-                size: 72,
-                color: Colors.blue,
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                '¡Bienvenido a AutoCare!',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 6),
               Text(
-                usuario?.email ?? 'Usuario',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 24),
-
-              // BOTÓN DESTACADO: REGISTRAR RECORRIDO DIARIO
-              ElevatedButton.icon(
-                onPressed: () => _mostrarDialogoKilometrajeDiario(
-                  context,
-                  vehiculoProvider.vehiculos,
-                ),
-                icon: const Icon(Icons.add_road),
-                label: const Text('Registrar kilómetros recorridos hoy'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blue.shade700,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                'Bienvenido a',
+                style: TextStyle(
+                  fontSize: 15,
+                  color: Colors.grey.shade600,
                 ),
               ),
-              const SizedBox(height: 20),
-
-              // SECCIÓN DE RECORDATORIOS PREVENTIVOS
-              _construirSeccionRecordatorios(
-                recordatoriosActivos,
-                vehiculoProvider.vehiculos,
-                tipoProvider.tiposMantenimiento,
-              ),
-              const SizedBox(height: 24),
-
-              // TIPOS DE MANTENIMIENTO
-              ElevatedButton.icon(
-                onPressed: () {
-                  context.push('/tipos-mantenimiento');
-                },
-                icon: const Icon(Icons.build),
-                label: const Text('Ver tipos de mantenimiento'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+              const Text(
+                'AutoCare',
+                style: TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF111827),
+                  height: 1.1,
                 ),
               ),
-              const SizedBox(height: 15),
-
-              // LISTA DE VEHÍCULOS
-              ElevatedButton.icon(
-                onPressed: () async {
-                  await context.push('/vehiculos');
-                  _cargarYVerificarRecordatorios();
-                },
-                icon: const Icon(Icons.directions_car),
-                label: const Text('Mis vehículos'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                ),
-              ),
-              const SizedBox(height: 15),
-
-              // REGISTRAR VEHÍCULO
-              ElevatedButton.icon(
-                onPressed: () async {
-                  await context.push('/registrar-vehiculo');
-                  _cargarYVerificarRecordatorios();
-                },
-                icon: const Icon(Icons.add_circle_outline),
-                label: const Text('Registrar vehículo'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                ),
-              ),
-              const SizedBox(height: 15),
-
-              // HISTORIAL DE MANTENIMIENTOS
-              ElevatedButton.icon(
-                onPressed: () async {
-                  await context.push('/mantenimientos');
-                  _cargarYVerificarRecordatorios();
-                },
-                icon: const Icon(Icons.history),
-                label: const Text('Historial de mantenimientos'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+              const SizedBox(height: 4),
+              Text(
+                'Tu vehículo, siempre al día.',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Colors.grey.shade600,
                 ),
               ),
             ],
           ),
         ),
-      ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.refresh, size: 22),
+                  tooltip: 'Actualizar datos',
+                  onPressed: _cargarYVerificarRecordatorios,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.logout, size: 22),
+                  tooltip: 'Cerrar sesión',
+                  onPressed: () async {
+                    await context.read<AuthProvider>().cerrarSesion();
+                  },
+                ),
+              ],
+            ),
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: _colorTarjetaOscura,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(
+                Icons.directions_car,
+                color: Colors.white,
+                size: 28,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _construirSeccionVehiculo(
+    BuildContext context,
+    List<Vehiculo> vehiculos,
+    Vehiculo? vehiculoActivo,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Mi vehículo',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF111827),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: () async {
+                await context.push('/registrar-vehiculo');
+                _cargarYVerificarRecordatorios();
+              },
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Nuevo vehículo'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (vehiculos.isEmpty || vehiculoActivo == null)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: _colorTarjetaOscura,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Aún no tienes vehículos',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Registra tu primer vehículo para llevar el control de kilometraje y mantenimientos.',
+                  style: TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    await context.push('/registrar-vehiculo');
+                    _cargarYVerificarRecordatorios();
+                  },
+                  icon: const Icon(Icons.add_circle_outline),
+                  label: const Text('Registrar vehículo'),
+                ),
+              ],
+            ),
+          )
+        else ...[
+          // DROPDOWN DE SELECCIÓN DE VEHÍCULO
+          DropdownButtonFormField<String>(
+            key: ValueKey(vehiculoActivo.id),
+            initialValue: vehiculoActivo.id,
+            decoration: InputDecoration(
+              labelText: 'Vehículo seleccionado',
+              filled: true,
+              fillColor: Colors.white,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: Colors.blue.shade400, width: 1.5),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide(color: Colors.blue.shade700, width: 2),
+              ),
+            ),
+            items: vehiculos.map((v) {
+              return DropdownMenuItem(
+                value: v.id,
+                child: Text('${v.marca} ${v.modelo}'),
+              );
+            }).toList(),
+            onChanged: (val) {
+              if (val != null) {
+                setState(() {
+                  _vehiculoSeleccionadoId = val;
+                });
+              }
+            },
+          ),
+          const SizedBox(height: 16),
+
+          // TARJETA OSCURA DE VEHÍCULO ACTIVO
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              color: _colorTarjetaOscura,
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: [
+                BoxShadow(
+                  color: _colorTarjetaOscura.withValues(alpha: 0.25),
+                  blurRadius: 12,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'VEHÍCULO ACTIVO',
+                      style: TextStyle(
+                        color: Colors.blueGrey.shade200,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 1.1,
+                      ),
+                    ),
+                    Icon(
+                      Icons.directions_car,
+                      color: Colors.blue.shade400,
+                      size: 26,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${vehiculoActivo.marca} ${vehiculoActivo.modelo}',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${vehiculoActivo.anio} • Placa: ${vehiculoActivo.placa}',
+                  style: TextStyle(
+                    color: Colors.blueGrey.shade200,
+                    fontSize: 14,
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Divider(color: Colors.white12, height: 1),
+                ),
+                Text(
+                  'KILOMETRAJE ACTUAL',
+                  style: TextStyle(
+                    color: Colors.blueGrey.shade200,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${vehiculoActivo.kilometraje ?? 0} km',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 32,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 
@@ -421,108 +634,220 @@ class _HomeScreenState extends State<HomeScreen> {
     List<Vehiculo> vehiculos,
     List<dynamic> tipos,
   ) {
-    return Card(
-      elevation: 2,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(Icons.notifications_active, color: Colors.blue),
-                SizedBox(width: 8),
-                Text(
-                  'Próximos mantenimientos',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.notifications_active, color: Colors.blue),
+              SizedBox(width: 8),
+              Text(
+                'Recordatorios activos',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 20),
+          if (recordatorios.isEmpty)
+            const Text(
+              'No hay recordatorios activos para este vehículo. Al registrar un mantenimiento indica cada cuántos km debe repetirse.',
+              style: TextStyle(color: Colors.black54, fontSize: 13),
+            )
+          else
+            ...recordatorios.map((m) {
+              final idxV = vehiculos.indexWhere((v) => v.id == m.vehiculoId);
+              final vehiculo = idxV != -1 ? vehiculos[idxV] : null;
+              final kmActual = vehiculo?.kilometraje ?? 0;
+              final kmObjetivo = m.proximoKilometraje!;
+              final restantes = kmObjetivo - kmActual;
+
+              final idxT =
+                  tipos.indexWhere((t) => t.id == m.tipoMantenimientoId);
+              final nombreTipo =
+                  idxT != -1 ? tipos[idxT].nombre : 'Mantenimiento';
+
+              Color colorEstado;
+              String textoEstado;
+              IconData iconoEstado;
+
+              if (restantes <= 0) {
+                colorEstado = Colors.red;
+                textoEstado =
+                    'PENDIENTE / VENCIDO (excedido por ${restantes.abs()} km)';
+                iconoEstado = Icons.warning_amber_rounded;
+              } else if (restantes <= 100) {
+                colorEstado = Colors.orange.shade800;
+                textoEstado = 'PRÓXIMO (faltan $restantes km)';
+                iconoEstado = Icons.notification_important;
+              } else {
+                colorEstado = Colors.green.shade700;
+                textoEstado = 'Al día (faltan $restantes km)';
+                iconoEstado = Icons.check_circle_outline;
+              }
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: colorEstado.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: colorEstado.withValues(alpha: 0.4),
                   ),
                 ),
-              ],
-            ),
-            const Divider(height: 20),
-            if (recordatorios.isEmpty)
-              const Text(
-                'No tienes recordatorios activos. Al registrar un mantenimiento indica cada cuántos km debe repetirse.',
-                style: TextStyle(color: Colors.black54),
-              )
-            else
-              ...recordatorios.map((m) {
-                final idxV = vehiculos.indexWhere((v) => v.id == m.vehiculoId);
-                final vehiculo = idxV != -1 ? vehiculos[idxV] : null;
-                final kmActual = vehiculo?.kilometraje ?? 0;
-                final kmObjetivo = m.proximoKilometraje!;
-                final restantes = kmObjetivo - kmActual;
-
-                final idxT =
-                    tipos.indexWhere((t) => t.id == m.tipoMantenimientoId);
-                final nombreTipo =
-                    idxT != -1 ? tipos[idxT].nombre : 'Mantenimiento';
-
-                Color colorEstado;
-                String textoEstado;
-                IconData iconoEstado;
-
-                if (restantes <= 0) {
-                  colorEstado = Colors.red;
-                  textoEstado =
-                      'PENDIENTE / VENCIDO (excedido por ${restantes.abs()} km)';
-                  iconoEstado = Icons.warning_amber_rounded;
-                } else if (restantes <= 100) {
-                  colorEstado = Colors.orange.shade800;
-                  textoEstado = 'PRÓXIMO (faltan $restantes km)';
-                  iconoEstado = Icons.notification_important;
-                } else {
-                  colorEstado = Colors.green.shade700;
-                  textoEstado = 'Al día (faltan $restantes km)';
-                  iconoEstado = Icons.check_circle_outline;
-                }
-
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: colorEstado.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: colorEstado.withValues(alpha: 0.4)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(iconoEstado, color: colorEstado, size: 20),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '$nombreTipo - ${vehiculo != null ? "${vehiculo.marca} ${vehiculo.modelo}" : "Vehículo"}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                              ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(iconoEstado, color: colorEstado, size: 20),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '$nombreTipo - ${vehiculo != null ? "${vehiculo.marca} ${vehiculo.modelo}" : "Vehículo"}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Actual: $kmActual km  |  Próximo: $kmObjetivo km',
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        textoEstado,
-                        style: TextStyle(
-                          color: colorEstado,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Actual: $kmActual km  |  Próximo: $kmObjetivo km',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      textoEstado,
+                      style: TextStyle(
+                        color: colorEstado,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
                       ),
-                    ],
-                  ),
-                );
-              }),
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Widget _construirAccesosRapidos(
+    BuildContext context,
+    List<Vehiculo> vehiculos,
+  ) {
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _tarjetaAccesoRapido(
+                icono: Icons.speed,
+                titulo: 'Kilometraje',
+                onTap: () =>
+                    _mostrarDialogoKilometrajeDiario(context, vehiculos),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: _tarjetaAccesoRapido(
+                icono: Icons.build,
+                titulo: 'Mantenimientos',
+                onTap: () async {
+                  await context.push('/mantenimientos');
+                  _cargarYVerificarRecordatorios();
+                },
+              ),
+            ),
           ],
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: _tarjetaAccesoRapido(
+                icono: Icons.directions_car,
+                titulo: 'Mis vehículos',
+                onTap: () async {
+                  await context.push('/vehiculos');
+                  _cargarYVerificarRecordatorios();
+                },
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: _tarjetaAccesoRapido(
+                icono: Icons.settings,
+                titulo: 'Tipos de servicio',
+                onTap: () {
+                  context.push('/tipos-mantenimiento');
+                },
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _tarjetaAccesoRapido({
+    required IconData icono,
+    required String titulo,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icono, color: Colors.blue.shade600, size: 28),
+              const SizedBox(height: 16),
+              Text(
+                titulo,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF1F2937),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

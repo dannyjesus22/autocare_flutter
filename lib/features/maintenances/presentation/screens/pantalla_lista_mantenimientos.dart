@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -19,6 +18,8 @@ class PantallaListaMantenimientos extends StatefulWidget {
 
 class _PantallaListaMantenimientosState
     extends State<PantallaListaMantenimientos> {
+  String? _vehiculoFiltroId;
+
   @override
   void initState() {
     super.initState();
@@ -31,8 +32,8 @@ class _PantallaListaMantenimientosState
   }
 
   Future<void> _editarMantenimiento(
-      Mantenimiento mantenimiento,
-      ) async {
+    Mantenimiento mantenimiento,
+  ) async {
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -44,12 +45,12 @@ class _PantallaListaMantenimientosState
   }
 
   String _obtenerNombreVehiculo(
-      String vehiculoId,
-      VehiculoProvider proveedor,
-      ) {
+    String vehiculoId,
+    VehiculoProvider proveedor,
+  ) {
     for (final vehiculo in proveedor.vehiculos) {
       if (vehiculo.id == vehiculoId) {
-        return '${vehiculo.marca} ${vehiculo.modelo}';
+        return '${vehiculo.marca} ${vehiculo.modelo} (${vehiculo.placa})';
       }
     }
 
@@ -57,9 +58,9 @@ class _PantallaListaMantenimientosState
   }
 
   String _obtenerNombreTipo(
-      String tipoId,
-      TipoMantenimientoProvider proveedor,
-      ) {
+    String tipoId,
+    TipoMantenimientoProvider proveedor,
+  ) {
     for (final tipo in proveedor.tiposMantenimiento) {
       if (tipo.id == tipoId) {
         return tipo.nombre;
@@ -76,8 +77,8 @@ class _PantallaListaMantenimientosState
   }
 
   Future<void> _confirmarEliminacion(
-      Mantenimiento mantenimiento,
-      ) async {
+    Mantenimiento mantenimiento,
+  ) async {
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (context) {
@@ -131,11 +132,55 @@ class _PantallaListaMantenimientosState
     }
   }
 
+  Widget _construirSelectorVehiculo(VehiculoProvider vehiculos) {
+    final existeFiltro = vehiculos.vehiculos.any((v) => v.id == _vehiculoFiltroId);
+    final valorSeleccionado = existeFiltro ? _vehiculoFiltroId : null;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      color: Colors.white,
+      child: DropdownButtonFormField<String?>(
+        key: ValueKey(valorSeleccionado),
+        initialValue: valorSeleccionado,
+        decoration: InputDecoration(
+          labelText: 'Filtrar por vehículo',
+          prefixIcon: const Icon(Icons.directions_car, color: Colors.blue),
+          filled: true,
+          fillColor: const Color(0xFFF6F8FB),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+        items: [
+          const DropdownMenuItem<String?>(
+            value: null,
+            child: Text('Todos los vehículos'),
+          ),
+          ...vehiculos.vehiculos.map((vehiculo) {
+            return DropdownMenuItem<String?>(
+              value: vehiculo.id,
+              child: Text(
+                '${vehiculo.marca} ${vehiculo.modelo} (${vehiculo.placa})',
+              ),
+            );
+          }),
+        ],
+        onChanged: (valor) {
+          setState(() {
+            _vehiculoFiltroId = valor;
+          });
+        },
+      ),
+    );
+  }
+
   Widget _construirTarjeta(
-      Mantenimiento mantenimiento,
-      VehiculoProvider vehiculos,
-      TipoMantenimientoProvider tipos,
-      ) {
+    Mantenimiento mantenimiento,
+    VehiculoProvider vehiculos,
+    TipoMantenimientoProvider tipos,
+  ) {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -195,6 +240,19 @@ class _PantallaListaMantenimientosState
             Text(
               'Kilometraje: ${mantenimiento.kilometraje} km',
             ),
+            if (mantenimiento.proximoKilometraje != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Próximo programado: ${mantenimiento.proximoKilometraje} km'
+                '${mantenimiento.recordatorioActivo ? " (Activo)" : " (Completado)"}',
+                style: TextStyle(
+                  color: mantenimiento.recordatorioActivo
+                      ? Colors.blue.shade700
+                      : Colors.grey.shade600,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
             const SizedBox(height: 6),
             Text(
               'Costo: \$${mantenimiento.costo.toStringAsFixed(2)}',
@@ -262,44 +320,67 @@ class _PantallaListaMantenimientosState
             );
           }
 
-          if (proveedor.mantenimientos.isEmpty) {
-            return RefreshIndicator(
-              onRefresh: proveedor.cargarMantenimientos,
-              child: ListView(
-                children: const [
-                  SizedBox(height: 140),
-                  Icon(
-                    Icons.history,
-                    size: 70,
-                    color: Colors.grey,
-                  ),
-                  SizedBox(height: 16),
-                  Center(
-                    child: Text(
-                      'Todavía no tienes mantenimientos registrados.',
-                    ),
-                  ),
-                ],
+          final existeFiltro =
+              vehiculos.vehiculos.any((v) => v.id == _vehiculoFiltroId);
+          final filtroActivo = existeFiltro ? _vehiculoFiltroId : null;
+
+          final mantenimientosFiltrados = filtroActivo == null
+              ? proveedor.mantenimientos
+              : proveedor.mantenimientos
+                  .where((m) => m.vehiculoId == filtroActivo)
+                  .toList();
+
+          return Column(
+            children: [
+              if (vehiculos.vehiculos.isNotEmpty)
+                _construirSelectorVehiculo(vehiculos),
+              Expanded(
+                child: mantenimientosFiltrados.isEmpty
+                    ? RefreshIndicator(
+                        onRefresh: proveedor.cargarMantenimientos,
+                        child: ListView(
+                          children: [
+                            const SizedBox(height: 120),
+                            const Icon(
+                              Icons.history,
+                              size: 70,
+                              color: Colors.grey,
+                            ),
+                            const SizedBox(height: 16),
+                            Center(
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 24),
+                                child: Text(
+                                  filtroActivo == null
+                                      ? 'Todavía no tienes mantenimientos registrados.'
+                                      : 'Este vehículo aún no tiene mantenimientos registrados.',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: proveedor.cargarMantenimientos,
+                        child: ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 84),
+                          itemCount: mantenimientosFiltrados.length,
+                          itemBuilder: (context, index) {
+                            final mantenimiento =
+                                mantenimientosFiltrados[index];
+
+                            return _construirTarjeta(
+                              mantenimiento,
+                              vehiculos,
+                              tipos,
+                            );
+                          },
+                        ),
+                      ),
               ),
-            );
-          }
-
-          return RefreshIndicator(
-            onRefresh: proveedor.cargarMantenimientos,
-            child: ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: proveedor.mantenimientos.length,
-              itemBuilder: (context, index) {
-                final mantenimiento =
-                proveedor.mantenimientos[index];
-
-                return _construirTarjeta(
-                  mantenimiento,
-                  vehiculos,
-                  tipos,
-                );
-              },
-            ),
+            ],
           );
         },
       ),
@@ -309,7 +390,7 @@ class _PantallaListaMantenimientosState
             context,
             MaterialPageRoute(
               builder: (context) =>
-              const PantallaRegistrarMantenimiento(),
+                  const PantallaRegistrarMantenimiento(),
             ),
           );
         },
